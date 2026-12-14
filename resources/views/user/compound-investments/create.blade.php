@@ -55,7 +55,7 @@
                 </div>
                 <label class="block">
                     <span id="ci-topup-label" class="text-xs font-medium text-content-tertiary">Adding each month (USD)</span>
-                    <input id="ci-topup" name="recurring_topup" type="number" min="0" max="100000000" step="0.01" value="{{ old('recurring_topup', $prefill['contribution']) }}"
+                    <input id="ci-topup" name="recurring_topup" type="number" readonly min="0" max="100000000" step="0.01" value="{{ old('recurring_topup', $prefill['contribution']) }}"
                         class="mt-1 w-full rounded-lg border border-surface-border bg-surface-overlay px-3 py-2.5 text-sm text-content-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
                 </label>
             </div>
