@@ -30,6 +30,7 @@ use App\Http\Controllers\User\NotificationController;
 use App\Http\Controllers\User\SupportController;
 use App\Http\Controllers\User\CardController;
 use App\Http\Controllers\User\CompoundInvestmentController;
+use App\Http\Controllers\User\AccountUpgradeController;
 use Illuminate\Support\Facades\Route;
 
 // Email verification routes
@@ -142,6 +143,7 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('dashboard')->group(func
         Route::get('compound-investments/new', [CompoundInvestmentController::class, 'create'])->name('compound-investments.create');
         Route::post('compound-investments', [CompoundInvestmentController::class, 'store'])->name('compound-investments.store');
         Route::get('compound-investments/{investment}', [CompoundInvestmentController::class, 'show'])->name('compound-investments.show');
+        Route::post('compound-investments/{investment}/topups', [CompoundInvestmentController::class, 'submitTopup'])->name('compound-investments.topups.store');
 
 
         // Update withdrawal info
@@ -169,6 +171,15 @@ Route::middleware(['auth:sanctum', 'verified'])->prefix('dashboard')->group(func
         Route::post('pay', [PaystackController::class, 'redirectToGateway'])->name('pay.paystack');
         Route::get('paystackcallback', [PaystackController::class, 'handleGatewayCallback']);
         Route::post('savedeposit', [DepositController::class, 'savedeposit'])->name('savedeposit');
+
+        // Account upgrades (manual payment + admin approval)
+        Route::get('upgrade-account', [AccountUpgradeController::class, 'index'])->name('user.upgrade.index');
+        Route::get('upgrade-account/history', [AccountUpgradeController::class, 'history'])->name('user.upgrade.history');
+        Route::get('upgrade-account/proof/{upgradeRequest}', [AccountUpgradeController::class, 'proof'])->name('user.upgrade.proof');
+        Route::get('upgrade-account/purchase/{package}', [AccountUpgradeController::class, 'purchase'])->name('user.upgrade.purchase');
+        Route::post('upgrade-account/purchase/{package}', [AccountUpgradeController::class, 'store'])
+            ->middleware('throttle:12,1')
+            ->name('user.upgrade.store');
 
         // Flutterwave Routes here
         Route::post('/payviaflutterwave', [FlutterwaveController::class, 'initialize'])->name('paybyflutterwave');

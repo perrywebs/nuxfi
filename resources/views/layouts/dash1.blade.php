@@ -20,7 +20,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Dashboard') — {{ $settings->site_name }}</title>
     <link rel="icon" href="{{ asset('storage/app/public/photos/' . $settings->favicon) }}" type="image/png">
@@ -341,6 +341,10 @@
                 class="nav-link-item {{ request()->routeIs('profile') ? 'nav-link-active' : '' }}">
                 <x-icon name="cog" class="w-5 h-5" /> Profile & Settings
             </a>
+            <a href="{{ route('user.upgrade.index') }}"
+                class="nav-link-item {{ request()->routeIs('user.upgrade.*') ? 'nav-link-active' : '' }}">
+                <x-icon name="gem" class="w-5 h-5" /> Upgrade Account
+            </a>
             @if ($settings->enable_kyc == 'yes' && Auth::user()->account_verify != 'Verified')
                 <a href="{{ route('account.verify') }}"
                     class="nav-link-item {{ request()->routeIs('account.verify') ? 'nav-link-active' : '' }}">
@@ -522,7 +526,7 @@
     </header>
 
     {{-- ═══════════════════════ MAIN CONTENT ═══════════════════════ --}}
-    <main class="transition-all duration-200 lg:ml-64 pt-16 min-h-screen">
+    <main class="transition-all duration-200 lg:ml-64 pt-16 pb-28 md:pb-0 min-h-screen">
         {{-- Toast Notifications --}}
         <div x-data="{ toasts: [] }" x-init="@if (Session::has('success')) toasts.push({ id: Date.now(), message: '{{ Session::get('success') }}', type: 'success' });
                     setTimeout(() => { toasts = toasts.filter(t => t.id !== toasts[0]?.id) }, 5000); @endif

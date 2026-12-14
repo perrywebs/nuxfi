@@ -193,6 +193,13 @@
                         @endif
                     </div>
                     @endif
+                    <div>
+                        <p class="text-xs text-content-tertiary font-medium uppercase tracking-wide mb-1">Account Level</p>
+                        <span class="inline-flex items-center gap-1 text-sm text-primary font-medium">
+                            <x-icon name="gem" class="w-4 h-4" /> {{ Auth::user()->account_level ?: 'Standard' }}
+                        </span>
+                        <a href="{{ route('user.upgrade.index') }}" class="block text-xs font-medium text-content-tertiary hover:text-primary mt-0.5">Upgrade account →</a>
+                    </div>
                     {{-- <div>
                         <p class="text-xs text-content-tertiary font-medium uppercase tracking-wide mb-1">Account Type</p>
                         @php

@@ -13,3 +13,4 @@ yarn-error.log
 /.idea
 /.vscode
 /SQL/*
+!/SQL/compound_recurring_topups_upgrade.sql

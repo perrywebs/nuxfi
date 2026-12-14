@@ -29,7 +29,8 @@
                     ['Duration', $investment->durationLabel()],
                     ['Compounding Frequency', ['monthly' => 'Monthly', 'weekly' => 'Weekly', 'daily' => 'Daily'][$investment->recurring_frequency]],
                     [['monthly' => 'Monthly', 'weekly' => 'Weekly', 'daily' => 'Daily'][$investment->duration_unit] . ' Return', number_format($investment->period_return_rate, 2) . '%'],
-                    ['Recurring Top-up', '$' . number_format($investment->recurring_topup, 2) . ' / ' . ['monthly' => 'month', 'weekly' => 'week', 'daily' => 'day'][$investment->duration_unit]],
+                    ['Recurring Top-up', '$' . number_format($investment->recurring_topup, 2) . ' / ' . ['monthly' => 'month', 'weekly' => 'week', 'daily' => 'day'][$investment->recurring_frequency]],
+                    ['Actual Total Contributions', '$' . number_format($investment->total_contributions, 2)],
                     ['Projected Final Amount', '$' . number_format($investment->projected_final_amount, 2)],
                     ['Projected Interest', '$' . number_format($investment->projected_interest, 2)],
                     ['Total Interest Accumulated', '$' . number_format($investment->total_interest_credited, 2)],
@@ -78,6 +79,123 @@
         </section>
     </div>
 
+    @php
+        $scheduleDate = optional($investment->next_topup_due_at)->toDateString();
+        $scheduledTopup = $scheduleDate
+            ? $investment->topups->first(function ($topup) use ($scheduleDate) {
+                return $topup->scheduled_for && $topup->scheduled_for->toDateString() === $scheduleDate;
+            })
+            : null;
+        $scheduleStatus = $scheduledTopup && $scheduledTopup->status === 'pending'
+            ? 'Awaiting approval'
+            : (($scheduledTopup && $scheduledTopup->status === 'rejected')
+                ? 'Rejected — resubmission available'
+                : (($investment->next_topup_due_at && $investment->next_topup_due_at->isFuture()) ? 'Scheduled' : 'Awaiting top-up'));
+    @endphp
+    <section class="rounded-xl border border-surface-border bg-surface-raised p-4 sm:p-6">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h2 class="text-base font-semibold text-content-primary">Recurring Top-Up Schedule</h2>
+                <p class="mt-1 text-xs text-content-tertiary">Approved contributions are added to actual contributions only; illustrative projected interest is not credited automatically.</p>
+            </div>
+            <span class="rounded-full bg-warning/10 px-3 py-1 text-xs font-semibold text-warning">{{ $scheduleStatus }}</span>
+        </div>
+        <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div class="rounded-lg border border-surface-border bg-surface-overlay p-3">
+                <p class="text-xs text-content-tertiary">Frequency</p>
+                <p class="mt-1 text-sm font-semibold text-content-primary">{{ \App\Services\CompoundTopUpSchedule::frequencyLabel($investment->recurring_frequency) }}</p>
+            </div>
+            <div class="rounded-lg border border-surface-border bg-surface-overlay p-3">
+                <p class="text-xs text-content-tertiary">Agreed amount</p>
+                <p class="mt-1 text-sm font-semibold text-content-primary">${{ number_format($investment->recurring_topup, 2) }}</p>
+            </div>
+            <div class="rounded-lg border border-surface-border bg-surface-overlay p-3">
+                <p class="text-xs text-content-tertiary">Next payment date</p>
+                <p class="mt-1 text-sm font-semibold text-content-primary">{{ optional($investment->next_topup_due_at)->format('j F Y') ?: '—' }}</p>
+            </div>
+        </div>
+        @if ($scheduledTopup && $scheduledTopup->status === 'rejected' && $scheduledTopup->rejection_reason)
+            <p class="mt-3 rounded-lg bg-loss/10 p-3 text-sm text-loss">Rejection reason: {{ $scheduledTopup->rejection_reason }}</p>
+        @endif
+
+        @if ($investment->canReceiveInterest() && $investment->recurring_topup > 0)
+            @if ($scheduledTopup && $scheduledTopup->status === 'pending')
+                <p class="mt-4 rounded-lg bg-warning/10 p-3 text-sm text-content-secondary">Your top-up for this scheduled period is awaiting administrator approval. You cannot submit another until it is reviewed.</p>
+            @else
+                <form action="{{ route('compound-investments.topups.store', $investment->id) }}" method="POST" enctype="multipart/form-data" class="mt-5 rounded-lg border border-surface-border p-4" id="compound-topup-form">
+                    @csrf
+                    <input type="hidden" name="submission_key" value="{{ \Illuminate\Support\Str::uuid() }}">
+                    <h3 class="text-sm font-semibold text-content-primary">Make your recurring contribution</h3>
+                    <p class="mt-1 text-xs text-content-tertiary">The amount is fixed to the amount agreed in your scenario: ${{ number_format($investment->recurring_topup, 2) }}.</p>
+                    <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <label class="block text-xs font-medium text-content-tertiary">Payment method
+                            <select name="payment_method" id="topup-payment-method" class="mt-1 w-full rounded-lg border border-surface-border bg-surface-overlay px-3 py-2.5 text-sm text-content-primary">
+                                <option value="account_balance">Account Balance — ${{ number_format($accountBalance, 2) }}</option>
+                                @if ($paymentMethods->isNotEmpty())
+                                    <option value="manual_deposit">Direct Deposit / Crypto</option>
+                                @endif
+                            </select>
+                        </label>
+                        <div id="topup-wallet-balance-note" class="rounded-lg bg-surface-overlay p-3 text-xs text-content-secondary">
+                            Account balance is reserved when you submit and automatically refunded if the request is rejected.
+                        </div>
+                    </div>
+                    @if ($paymentMethods->isNotEmpty())
+                        <div id="topup-direct-fields" class="mt-4 hidden space-y-3">
+                            <label class="block text-xs font-medium text-content-tertiary">Direct deposit method
+                                <select name="payment_method_id" id="topup-method-id" class="mt-1 w-full rounded-lg border border-surface-border bg-surface-overlay px-3 py-2.5 text-sm text-content-primary">
+                                    @foreach ($paymentMethods as $method)
+                                        <option value="{{ $method->id }}" data-wallet="{{ $method->wallet_address }}" data-network="{{ $method->network ?? '' }}" data-name="{{ $method->name }}">
+                                            {{ $method->name }}{{ $method->network ? ' — ' . $method->network : '' }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <div class="rounded-lg bg-surface-overlay p-3">
+                                <p class="text-xs text-content-tertiary">Send exactly ${{ number_format($investment->recurring_topup, 2) }} to this address</p>
+                                <p id="topup-wallet-address" class="mt-2 break-all font-mono text-xs text-content-primary"></p>
+                                <p id="topup-wallet-network" class="mt-1 text-xs text-content-tertiary"></p>
+                                <img id="topup-wallet-qr" alt="Selected payment wallet QR code" class="mt-3 hidden h-36 w-36 rounded bg-white p-2">
+                            </div>
+                            <label class="block text-xs font-medium text-content-tertiary">Transaction reference (optional)
+                                <input name="payment_reference" maxlength="191" class="mt-1 w-full rounded-lg border border-surface-border bg-surface-overlay px-3 py-2.5 text-sm text-content-primary">
+                            </label>
+                            <label class="block text-xs font-medium text-content-tertiary">Payment proof (required for direct deposit)
+                                <input type="file" name="proof" id="topup-proof" accept=".jpg,.jpeg,.png,.pdf" class="mt-1 block w-full text-sm text-content-secondary file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-3 file:py-2 file:text-primary">
+                            </label>
+                        </div>
+                    @endif
+                    <button type="submit" class="mt-4 w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-content-inverse hover:bg-primary-dark">Top Up Now — ${{ number_format($investment->recurring_topup, 2) }}</button>
+                </form>
+            @endif
+        @endif
+
+        @if ($investment->topups->isNotEmpty())
+            <div class="mt-5 overflow-x-auto">
+                <h3 class="mb-2 text-sm font-semibold text-content-primary">Recurring top-up submissions</h3>
+                <table class="w-full min-w-[680px] text-left text-sm">
+                    <thead class="bg-surface-overlay text-xs uppercase tracking-wide text-content-tertiary">
+                        <tr><th class="px-3 py-2">Submitted</th><th class="px-3 py-2">Scheduled date</th><th class="px-3 py-2">Amount</th><th class="px-3 py-2">Payment</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Review note</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-surface-border">
+                        @foreach ($investment->topups as $topup)
+                            <tr>
+                                <td class="px-3 py-3 text-content-secondary">{{ optional($topup->submitted_at)->format('M d, Y H:i') }}</td>
+                                <td class="px-3 py-3 text-content-secondary">{{ $topup->scheduled_for->format('M d, Y') }}</td>
+                                <td class="px-3 py-3 font-semibold text-content-primary">${{ number_format($topup->amount, 2) }}</td>
+                                <td class="px-3 py-3 text-content-secondary">{{ $topup->payment_method }}@if ($topup->payment_reference)<br><span class="text-xs">{{ $topup->payment_reference }}</span>@endif
+                                    @if ($topup->proof)<br><a target="_blank" rel="noopener" class="text-xs text-primary underline" href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($topup->proof) }}">View proof</a>@endif
+                                </td>
+                                <td class="px-3 py-3">{{ ucfirst($topup->status) }}</td>
+                                <td class="px-3 py-3 text-xs text-content-secondary">{{ $topup->rejection_reason ?: '—' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </section>
+
     <section class="overflow-hidden rounded-xl border border-surface-border bg-surface-raised">
         <div class="border-b border-surface-border px-4 py-4 sm:px-6">
             <h2 class="font-semibold text-content-primary">Interest history</h2>
@@ -109,4 +227,34 @@
     </section>
 
     <a href="{{ route('compound-investments.index') }}" class="inline-flex text-sm font-medium text-primary hover:underline">← Back to Compound Investments</a>
+    <script>
+        (function () {
+            const payment = document.getElementById('topup-payment-method');
+            const fields = document.getElementById('topup-direct-fields');
+            const method = document.getElementById('topup-method-id');
+            const proof = document.getElementById('topup-proof');
+            const address = document.getElementById('topup-wallet-address');
+            const network = document.getElementById('topup-wallet-network');
+            const qr = document.getElementById('topup-wallet-qr');
+            if (!payment || !fields) return;
+            function updateMethod() {
+                const direct = payment.value === 'manual_deposit';
+                fields.classList.toggle('hidden', !direct);
+                if (proof) proof.required = direct;
+                if (method) {
+                    const option = method.selectedOptions[0];
+                    const wallet = option ? (option.dataset.wallet || '') : '';
+                    address.textContent = wallet;
+                    network.textContent = option && option.dataset.network ? 'Network: ' + option.dataset.network : '';
+                    if (qr) {
+                        qr.classList.toggle('hidden', !wallet);
+                        qr.src = wallet ? 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=' + encodeURIComponent(wallet) : '';
+                    }
+                }
+            }
+            payment.addEventListener('change', updateMethod);
+            if (method) method.addEventListener('change', updateMethod);
+            updateMethod();
+        })();
+    </script>
 @endsection

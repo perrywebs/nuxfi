@@ -4,10 +4,12 @@ namespace App\Http\Controllers\User;
 
 use App\Http\Controllers\Controller;
 use App\Models\CompoundInvestment;
+use App\Models\CompoundInvestmentTopUp;
 use App\Models\Settings;
 use App\Models\User;
 use App\Models\Wdmethod;
 use App\Services\CompoundInterestCalculator;
+use App\Services\CompoundInvestmentTopUpProcessor;
 use App\Services\NotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,6 +30,13 @@ class CompoundInvestmentController extends Controller
             ->orderByDesc('created_at')
             ->paginate(10);
 
+        $recurringInvestments = CompoundInvestment::forUser(Auth::id())
+            ->where('status', CompoundInvestment::STATUS_ACTIVE)
+            ->where('recurring_topup', '>', 0)
+            ->with('topups')
+            ->orderByDesc('created_at')
+            ->get();
+
         $summary = [
             'total_invested' => (float) CompoundInvestment::forUser(Auth::id())
                 ->whereIn('status', [CompoundInvestment::STATUS_ACTIVE, CompoundInvestment::STATUS_COMPLETED])
@@ -40,6 +49,7 @@ class CompoundInvestmentController extends Controller
         return view('user.compound-investments.index', [
             'title' => 'Compound Investments',
             'investments' => $investments,
+            'recurringInvestments' => $recurringInvestments,
             'summary' => $summary,
         ]);
     }
@@ -236,13 +246,114 @@ class CompoundInvestmentController extends Controller
      */
     public function show($id)
     {
-        $investment = CompoundInvestment::with(['credits', 'activities'])
+        $investment = CompoundInvestment::with(['credits', 'activities', 'topups'])
             ->where('user', Auth::id())
             ->findOrFail($id);
 
         return view('user.compound-investments.show', [
             'title' => 'Investment ' . $investment->reference,
             'investment' => $investment,
+            'paymentMethods' => $this->availableTopUpPaymentMethods(),
+            'accountBalance' => (float) Auth::user()->account_bal,
         ]);
+    }
+
+    /**
+     * Submit the exact recurring amount captured in the original scenario.
+     */
+    public function submitTopup(Request $request, $id, CompoundInvestmentTopUpProcessor $processor)
+    {
+        $validated = $request->validate([
+            'submission_key' => 'required|uuid',
+            'payment_method' => 'required|in:account_balance,manual_deposit',
+            'payment_method_id' => 'required_if:payment_method,manual_deposit|nullable|integer',
+            'payment_reference' => 'nullable|string|max:191',
+            'proof' => 'nullable|file|mimes:jpeg,jpg,png,pdf|max:4096',
+        ]);
+
+        $investment = CompoundInvestment::forUser(Auth::id())->findOrFail($id);
+        $payment = [
+            'type' => $validated['payment_method'],
+            'method' => 'Account Balance',
+            'reference' => $validated['payment_reference'] ?? null,
+        ];
+
+        if ($validated['payment_method'] === 'manual_deposit') {
+            if (!$request->hasFile('proof')) {
+                return back()->withInput()->withErrors(['proof' => 'Upload payment proof for a direct deposit top-up.']);
+            }
+
+            $method = Wdmethod::where('id', $validated['payment_method_id'])
+                ->where('status', 'enabled')
+                ->whereNotNull('wallet_address')
+                ->where('wallet_address', '<>', '')
+                ->where(function ($query) {
+                    $query->where('type', 'deposit')->orWhere('type', 'both');
+                })
+                ->first();
+
+            if (!$method) {
+                return back()->withInput()->withErrors(['payment_method_id' => 'The selected payment method is no longer available.']);
+            }
+
+            $payment['method'] = $method->name;
+            $payment['currency'] = $method->name;
+            $payment['network'] = $method->network;
+            $payment['wallet_address'] = $method->wallet_address;
+        }
+
+        $proofPath = $request->hasFile('proof')
+            ? $request->file('proof')->store('uploads', 'public')
+            : null;
+        $payment['proof'] = $proofPath;
+
+        try {
+            $topup = $processor->submit($investment, (int) Auth::id(), $payment, $validated['submission_key']);
+        } catch (\RuntimeException $e) {
+            if ($proofPath) {
+                Storage::disk('public')->delete($proofPath);
+            }
+
+            return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Illuminate\Database\QueryException $e) {
+            if ($proofPath) {
+                Storage::disk('public')->delete($proofPath);
+            }
+
+            if (CompoundInvestmentTopUp::where('submission_key', $validated['submission_key'])->exists()) {
+                return redirect()->route('compound-investments.show', $investment->id)
+                    ->with('error', 'This top-up submission was already received.');
+            }
+            throw $e;
+        }
+
+        NotificationService::notifyUser(
+            Auth::user(),
+            'investment',
+            'Recurring Top-Up Submitted',
+            '$' . number_format($topup->amount, 2) . ' was submitted for ' . $topup->scheduled_for->format('M d, Y') . ' and is awaiting approval.',
+            url('dashboard/compound-investments/' . $investment->id)
+        );
+        NotificationService::notifyAdmin(
+            'investment',
+            'Recurring Top-Up Awaiting Review',
+            Auth::user()->name . ' submitted $' . number_format($topup->amount, 2) . ' for compound investment ' . $investment->reference . '.',
+            url('admin/compound-investments/topups')
+        );
+
+        return redirect()->route('compound-investments.show', $investment->id)
+            ->with('success', 'Your recurring top-up has been submitted and is awaiting administrator approval.');
+    }
+
+    private function availableTopUpPaymentMethods()
+    {
+        return Wdmethod::where(function ($query) {
+            $query->where('type', 'deposit')->orWhere('type', 'both');
+        })
+            ->where('status', 'enabled')
+            ->whereNotNull('wallet_address')
+            ->where('wallet_address', '<>', '')
+            ->orderBy('name')
+            ->get();
     }
 }

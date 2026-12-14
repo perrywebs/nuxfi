@@ -36,10 +36,12 @@
                         ['Duration', $investment->durationLabel()],
                         ['Compounding Frequency', ['monthly' => 'Monthly', 'weekly' => 'Weekly', 'daily' => 'Daily'][$investment->recurring_frequency] ?? '—'],
                         [['monthly' => 'Monthly', 'weekly' => 'Weekly', 'daily' => 'Daily'][$investment->duration_unit] . ' Return', number_format($investment->period_return_rate, 2) . '%'],
-                        ['Recurring Top-up', '$' . number_format($investment->recurring_topup, 2) . ' / ' . ['monthly' => 'month', 'weekly' => 'week', 'daily' => 'day'][$investment->duration_unit]],
+                        ['Recurring Top-up', '$' . number_format($investment->recurring_topup, 2) . ' / ' . ['monthly' => 'month', 'weekly' => 'week', 'daily' => 'day'][$investment->recurring_frequency]],
                         ['Projected Final Amount', '$' . number_format($investment->projected_final_amount, 2)],
                         ['Projected Interest', '$' . number_format($investment->projected_interest, 2)],
                         ['Total Interest Accumulated', '$' . number_format($investment->total_interest_credited, 2)],
+                        ['Actual Total Contributions', '$' . number_format($investment->total_contributions, 2)],
+                        ['Next User Top-Up Due', optional($investment->next_topup_due_at)->format('M d, Y') ?: '—'],
                         ['Total Transferred To Total Profit', '$' . number_format($investment->total_interest_transferred, 2)],
                         ['Total Profit Before Completion', $investment->total_profit_before_completion !== null ? '$' . number_format($investment->total_profit_before_completion, 2) : '—'],
                         ['Total Profit After Completion', $investment->total_profit_after_completion !== null ? '$' . number_format($investment->total_profit_after_completion, 2) : '—'],
@@ -143,7 +145,7 @@
                     @if ($investment->canReceiveInterest())
                     <form method="POST" action="{{ route('admin.compound-investments.credit-interest', $investment->id) }}" class="mt-4 space-y-3">@csrf
                         <label class="block text-xs font-medium text-content-secondary">
-                            Adding each {{ ['monthly' => 'month', 'weekly' => 'week', 'daily' => 'day'][$investment->duration_unit] ?? 'period' }} (USD)
+                            Adding each {{ ['monthly' => 'month', 'weekly' => 'week', 'daily' => 'day'][$investment->recurring_frequency] ?? 'period' }} (USD)
                             <input type="number" name="amount" min="0.01" max="100000000" step="0.01" required value="{{ old('amount', number_format($investment->recurring_topup, 2, '.', '')) }}" class="mt-1 w-full rounded-lg border border-border bg-surface-card px-3 py-2.5 text-sm text-content">
                         </label>
                         <label class="block text-xs font-medium text-content-secondary">Description (optional)

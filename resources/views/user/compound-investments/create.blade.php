@@ -35,7 +35,7 @@
                 </label>
                 <label class="block">
                     <span id="ci-rate-label" class="text-xs font-medium text-content-tertiary">Monthly return (%)</span>
-                    <input id="ci-rate" name="period_return_rate" type="number" min="0.1" max="100" step="0.01" required value="{{ old('period_return_rate', $prefill['rate']) }}"
+                    <input id="ci-rate" name="period_return_rate" readonly type="number" min="0.1" max="100" step="0.01" required value="{{ old('period_return_rate', $prefill['rate']) }}"
                         class="mt-1 w-full rounded-lg border border-surface-border bg-surface-overlay px-3 py-2.5 text-sm text-content-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20">
                 </label>
                 <div class="grid grid-cols-[1fr_1fr] gap-2">

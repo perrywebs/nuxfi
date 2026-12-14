@@ -7,11 +7,14 @@ use App\Mail\CompoundInterestCredited;
 use App\Mail\CompoundInvestmentStatus;
 use App\Models\CompoundInvestment;
 use App\Models\CompoundInvestmentCredit;
+use App\Models\CompoundInvestmentTopUp;
 use App\Models\Settings;
 use App\Models\Tp_Transaction;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Services\CompoundInterestSettlement;
+use App\Services\CompoundInvestmentTopUpProcessor;
+use App\Services\CompoundTopUpSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -79,6 +82,25 @@ class CompoundInterestController extends Controller
             'title' => 'Compound Interest',
             'investments' => $investments,
             'stats' => $stats,
+            'pendingTopups' => CompoundInvestmentTopUp::where('status', CompoundInvestmentTopUp::STATUS_PENDING)->count(),
+        ]);
+    }
+
+    public function topups(Request $request)
+    {
+        $request->validate([
+            'status' => 'nullable|in:pending,approved,rejected',
+        ]);
+
+        $query = CompoundInvestmentTopUp::with(['customer', 'investment']);
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        return view('admin.compound-investments.topups', [
+            'title' => 'Recurring Top-Ups',
+            'topups' => $query->orderByDesc('submitted_at')->paginate(20)->withQueryString(),
+            'pendingCount' => CompoundInvestmentTopUp::where('status', CompoundInvestmentTopUp::STATUS_PENDING)->count(),
         ]);
     }
 
@@ -118,6 +140,13 @@ class CompoundInterestController extends Controller
             $investment->activated_at = $now;
             $investment->start_date = $start->toDateString();
             $investment->end_date = $end->toDateString();
+            $investment->total_contributions = max(
+                (float) $investment->starting_amount,
+                (float) $investment->total_contributions
+            );
+            $investment->next_topup_due_at = (float) $investment->recurring_topup > 0
+                ? CompoundTopUpSchedule::firstDueDate($start, $investment->recurring_frequency)->toDateString()
+                : null;
             $investment->reviewed_by = $admin->id;
             $investment->reviewed_by_name = trim($admin->firstName . ' ' . $admin->lastName);
             $investment->save();
@@ -230,6 +259,13 @@ class CompoundInterestController extends Controller
             $investment->activated_at = now();
             $investment->start_date = $start->toDateString();
             $investment->end_date = $end->toDateString();
+            $investment->total_contributions = max(
+                (float) $investment->starting_amount,
+                (float) $investment->total_contributions
+            );
+            $investment->next_topup_due_at = (float) $investment->recurring_topup > 0
+                ? CompoundTopUpSchedule::firstDueDate($start, $investment->recurring_frequency)->toDateString()
+                : null;
             $investment->save();
 
             $investment->logActivity(
@@ -354,6 +390,59 @@ class CompoundInterestController extends Controller
         return back()->with('success', 'Top-up added to the investment. It will be transferred to Total Profit at completion.');
     }
 
+    public function approveTopup($id, CompoundInvestmentTopUpProcessor $processor)
+    {
+        $topup = CompoundInvestmentTopUp::findOrFail($id);
+
+        try {
+            $topup = $processor->approve($topup, Auth::guard('admin')->user());
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $investment = $topup->investment()->with('customer')->first();
+        if ($investment && $investment->customer) {
+            NotificationService::notifyUser(
+                $investment->customer,
+                'investment',
+                'Recurring Top-Up Approved',
+                '$' . number_format($topup->amount, 2) . ' was added to your contributions for ' . $investment->reference . '.',
+                url('dashboard/compound-investments/' . $investment->id)
+            );
+        }
+
+        return back()->with('success', 'Recurring top-up approved and added to investment contributions.');
+    }
+
+    public function rejectTopup(Request $request, $id, CompoundInvestmentTopUpProcessor $processor)
+    {
+        $validated = $request->validate([
+            'reason' => 'required|string|max:1000',
+        ]);
+        $topup = CompoundInvestmentTopUp::findOrFail($id);
+
+        try {
+            $topup = $processor->reject($topup, Auth::guard('admin')->user(), $validated['reason']);
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $investment = $topup->investment()->with('customer')->first();
+        if ($investment && $investment->customer) {
+            NotificationService::notifyUser(
+                $investment->customer,
+                'investment',
+                'Recurring Top-Up Rejected',
+                'Your $' . number_format($topup->amount, 2) . ' top-up for ' . $investment->reference . ' was rejected. '
+                    . ($topup->balance_refunded_at ? 'The reserved account balance has been refunded. ' : '')
+                    . 'Reason: ' . $validated['reason'] . ' You may submit the scheduled top-up again.',
+                url('dashboard/compound-investments/' . $investment->id)
+            );
+        }
+
+        return back()->with('success', 'Recurring top-up rejected. Any reserved account balance has been refunded.');
+    }
+
     public function complete(Request $request, $id)
     {
         $validated = $request->validate([
@@ -367,6 +456,11 @@ class CompoundInterestController extends Controller
 
             if (!$investment->canBeCompleted()) {
                 return ['error' => 'Only an active investment can be completed.'];
+            }
+            if (CompoundInvestmentTopUp::where('investment_id', $investment->id)
+                ->where('status', CompoundInvestmentTopUp::STATUS_PENDING)
+                ->exists()) {
+                return ['error' => 'Resolve pending user recurring top-ups before completing this investment.'];
             }
             if ($investment->end_date && today()->lt($investment->end_date)) {
                 return ['error' => 'This investment cannot be completed before its end date.'];

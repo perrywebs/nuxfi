@@ -24,6 +24,7 @@ class CompoundInvestment extends Model
         'deposit_amount', 'payment_method', 'payment_currency', 'payment_network',
         'payment_reference', 'wallet_address', 'proof',
         'total_interest_credited',
+        'total_contributions', 'next_topup_due_at',
         'total_interest_transferred', 'interest_transferred_at',
         'total_profit_before_completion', 'total_profit_after_completion',
         'completed_by', 'completed_by_name',
@@ -41,6 +42,7 @@ class CompoundInvestment extends Model
         'projected_interest' => 'float',
         'deposit_amount' => 'float',
         'total_interest_credited' => 'float',
+        'total_contributions' => 'float',
         'total_interest_transferred' => 'float',
         'total_profit_before_completion' => 'float',
         'total_profit_after_completion' => 'float',
@@ -52,6 +54,7 @@ class CompoundInvestment extends Model
         'rejected_at' => 'datetime',
         'start_date' => 'date',
         'end_date' => 'date',
+        'next_topup_due_at' => 'date',
     ];
 
     public static function statusLabels(): array
@@ -140,6 +143,11 @@ class CompoundInvestment extends Model
     public function credits()
     {
         return $this->hasMany(CompoundInvestmentCredit::class, 'investment_id')->orderByDesc('credited_at');
+    }
+
+    public function topups()
+    {
+        return $this->hasMany(CompoundInvestmentTopUp::class, 'investment_id')->orderByDesc('submitted_at');
     }
 
     public function activities()

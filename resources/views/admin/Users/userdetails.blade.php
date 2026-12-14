@@ -89,6 +89,13 @@
                     <p class="mt-1 text-content-secondary">{{ $settings->currency }}{{ number_format($user->bonus, 2, '.', ',') }}</p>
                 </div>
                 <div>
+                    <h5 class="text-sm font-semibold text-content">Account Level</h5>
+                    <p class="mt-1">
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary">{{ $user->displayAccountLevel() }}</span>
+                    </p>
+                    <a href="{{ route('admin.upgrade-requests.index', ['q' => $user->email]) }}" class="inline-block text-xs font-medium text-primary hover:underline mt-1">View upgrade requests</a>
+                </div>
+                <div>
                     <h5 class="text-sm font-semibold text-content">User Account Status</h5>
                     <div class="mt-1 flex items-center gap-2">
                         @if ($user->isActive())

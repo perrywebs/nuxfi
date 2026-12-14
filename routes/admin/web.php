@@ -44,6 +44,8 @@ use App\Http\Controllers\Admin\CardController;
 use App\Http\Controllers\Admin\Settings\ThemeColorController;
 use App\Http\Controllers\Admin\Settings\ExchangeRateController;
 use App\Http\Controllers\Admin\CompoundInterestController;
+use App\Http\Controllers\Admin\UpgradePackageController;
+use App\Http\Controllers\Admin\UpgradeRequestController;
 use Illuminate\Support\Facades\Route;
 
 // Admin Login Routes validate_admin
@@ -167,6 +169,25 @@ Route::middleware(['isadmin', '2fa'])->prefix('admin')->group(function () {
         Route::post('dashboard/deposits/{id}/update', 'editDeposit')->name('admin.deposits.update');
     });
 
+    // ── Account Upgrades ────────────────────────────
+    Route::prefix('dashboard/upgrade-packages')->name('admin.upgrade-packages.')->controller(UpgradePackageController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/create', 'create')->name('create');
+        Route::post('/', 'store')->name('store');
+        Route::get('/{package}/edit', 'edit')->name('edit');
+        Route::post('/{package}', 'update')->name('update');
+        Route::post('/{package}/toggle', 'toggle')->name('toggle');
+        Route::delete('/{package}', 'destroy')->name('destroy');
+    });
+
+    Route::prefix('dashboard/upgrade-requests')->name('admin.upgrade-requests.')->controller(UpgradeRequestController::class)->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/{upgradeRequest}/proof', 'proof')->name('proof');
+        Route::get('/{upgradeRequest}', 'show')->name('show');
+        Route::post('/{upgradeRequest}/approve', 'approve')->name('approve');
+        Route::post('/{upgradeRequest}/reject', 'reject')->name('reject');
+    });
+
     Route::controller(ManageWithdrawalController::class)->group(function () {
         Route::post('dashboard/pwithdrawal', 'pwithdrawal')->name('pwithdrawal');
         Route::post('dashboard/withdrawals/{id}/verify-broker-commission', 'verifyBrokerCommission')->name('admin.withdrawals.verify-broker-commission');
@@ -178,6 +199,9 @@ Route::middleware(['isadmin', '2fa'])->prefix('admin')->group(function () {
 
     Route::prefix('compound-investments')->name('admin.compound-investments.')->controller(CompoundInterestController::class)->group(function () {
         Route::get('/', 'index')->name('index');
+        Route::get('/topups', 'topups')->name('topups');
+        Route::post('/topups/{id}/approve', 'approveTopup')->name('topups.approve');
+        Route::post('/topups/{id}/reject', 'rejectTopup')->name('topups.reject');
         Route::get('/{id}', 'show')->name('show');
         Route::post('/{id}/approve', 'approve')->name('approve');
         Route::post('/{id}/reject', 'reject')->name('reject');

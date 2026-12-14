@@ -4,6 +4,9 @@
     <x-admin.page-header title="Compound Interest" subtitle="Review and manage compound investment requests">
         <x-slot name="actions">
             <span class="rounded-full bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning">{{ $stats['pending'] }} pending</span>
+            <a href="{{ route('admin.compound-investments.topups') }}" class="rounded-lg border border-border px-3 py-2 text-sm font-medium text-content-secondary">
+                User Top-Ups{{ $pendingTopups ? ' (' . $pendingTopups . ')' : '' }}
+            </a>
         </x-slot>
     </x-admin.page-header>
 

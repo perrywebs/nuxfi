@@ -146,6 +146,21 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(Withdrawal::class, 'user');
     }
 
+    public function upgradeRequests()
+    {
+        return $this->hasMany(UpgradeRequest::class);
+    }
+
+    public function accountLevel()
+    {
+        return $this->belongsTo(UpgradePackage::class, 'account_level_id');
+    }
+
+    public function displayAccountLevel(): string
+    {
+        return $this->account_level ?: 'Standard';
+    }
+
     public function signalSubscriptions()
     {
         return $this->hasMany(SignalSubscription::class);
@@ -246,6 +261,11 @@ public function copiedExperts()
     public function compoundInvestments()
     {
         return $this->hasMany(CompoundInvestment::class, 'user');
+    }
+
+    public function compoundInvestmentTopups()
+    {
+        return $this->hasMany(CompoundInvestmentTopUp::class, 'user_id');
     }
 
     public function loans()
